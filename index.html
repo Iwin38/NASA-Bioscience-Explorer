@@ -1,0 +1,1026 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NASA Bioscience Explorer — Interactive Dashboard</title>
+  <!-- Libraries via CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/fuse.js@6.6.2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.3.0/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/vis-network@9.1.2/standalone/umd/vis-network.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f1724;
+      --card: #0b1220;
+      --muted: #94a3b8;
+      --accent: #7c3aed;
+      --glass: rgba(255, 255, 255, 0.03);
+      --error: #ef4444;
+      color-scheme: dark;
+    }
+    * {
+      box-sizing: border-box;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+    html, body {
+      height: 100%;
+      margin: 0;
+      background: linear-gradient(180deg, #071028 0%, #091025 60%);
+      color: #e6eef6;
+    }
+    .app {
+      max-width: 1200px;
+      margin: 28px auto;
+      padding: 20px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.02), transparent);
+      border-radius: 12px;
+      box-shadow: 0 6px 30px rgba(2, 6, 23, 0.6);
+    }
+    header {
+      display: flex;
+      gap: 16px;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 20px;
+      letter-spacing: -0.2px;
+    }
+    .controls {
+      display: flex;
+      gap: 8px;
+      margin-left: auto;
+      align-items: center;
+    }
+    button, select, input[type="text"] {
+      background: var(--card);
+      border: 1px solid rgba(255, 255, 255, 0.04);
+      color: #e6eef6;
+      padding: 8px 10px;
+      border-radius: 8px;
+      transition: all 0.2s;
+    }
+    button:hover, select:hover, input[type="text"]:hover {
+      border-color: rgba(255, 255, 255, 0.1);
+    }
+    button.primary {
+      background: linear-gradient(90deg, var(--accent), #4f46e5);
+      border: none;
+      box-shadow: 0 6px 18px rgba(79, 70, 229, 0.18);
+    }
+    button:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+    .tabs {
+      display: flex;
+      gap: 6px;
+      margin-top: 12px;
+      flex-wrap: wrap;
+    }
+    .tab {
+      padding: 8px 12px;
+      border-radius: 8px;
+      background: var(--glass);
+      cursor: pointer;
+      font-weight: 600;
+      color: var(--muted);
+      transition: all 0.2s;
+    }
+    .tab.active {
+      background: linear-gradient(90deg, var(--accent), #4f46e5);
+      color: white;
+      box-shadow: 0 6px 24px rgba(79, 70, 229, 0.12);
+    }
+    .main {
+      display: grid;
+      grid-template-columns: 360px 1fr;
+      gap: 16px;
+      margin-top: 14px;
+    }
+    .left, .right {
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.02), transparent);
+      padding: 12px;
+      border-radius: 10px;
+      min-height: 420px;
+    }
+    .card-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--card);
+      border-radius: 10px;
+      padding: 16px;
+      transition: transform 0.2s, box-shadow 0.2s;
+      border: 1px solid rgba(255, 255, 255, 0.04);
+      box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+    }
+    .card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 12px rgba(0, 0, 0, 0.15);
+    }
+    .card.active {
+      border-color: var(--accent);
+      background: linear-gradient(180deg, var(--card), rgba(124, 58, 237, 0.1));
+    }
+    .card h3 {
+      margin: 0 0 12px 0;
+      font-size: 16px;
+    }
+    .card-meta {
+      display: flex;
+      gap: 8px;
+      margin-top: 12px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .left .section {
+      margin-bottom: 12px;
+    }
+    .filters label {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .filters .chips {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .chip {
+      padding: 6px 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.02);
+      cursor: pointer;
+      font-size: 13px;
+      transition: all 0.2s;
+    }
+    .chip.active {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.03);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th, td {
+      padding: 8px;
+      text-align: left;
+      border-bottom: 1px dashed rgba(255, 255, 255, 0.02);
+      vertical-align: top;
+    }
+    tr:hover {
+      background: rgba(255, 255, 255, 0.01);
+    }
+    .badge {
+      display: inline-block;
+      padding: 4px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      background: rgba(255, 255, 255, 0.03);
+    }
+    .impact-high {
+      background: #7f1d1d;
+      color: #ffdede;
+    }
+    .impact-med {
+      background: #b45309;
+      color: #fff1db;
+    }
+    .impact-low {
+      background: #064e3b;
+      color: #d1fae5;
+    }
+    .study-detail {
+      padding: 12px;
+      border-radius: 8px;
+      background: linear-gradient(180deg, #061021, #071728);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.02);
+    }
+    .link {
+      color: #93c5fd;
+      text-decoration: underline;
+      cursor: pointer;
+    }
+    .charts {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .small {
+      font-size: 13px;
+      color: var(--muted);
+    }
+    footer {
+      margin-top: 14px;
+      color: var(--muted);
+      font-size: 13px;
+      text-align: right;
+    }
+    .searchRow {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .table-wrap {
+      height: 420px;
+      overflow: auto;
+      border-radius: 8px;
+      padding: 6px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.01), transparent);
+    }
+    .graph-canvas {
+      height: 360px;
+    }
+    .timeline-canvas {
+      height: 360px;
+      width: 100%;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.01), transparent);
+      border-radius: 8px;
+      padding: 8px;
+    }
+    .export-row {
+      display: flex;
+      gap: 8px;
+      justify-content: flex-end;
+    }
+    .loading {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .loading::after {
+      content: "";
+      display: inline-block;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      border: 2px solid var(--accent);
+      border-top-color: transparent;
+      animation: spin 1s linear infinite;
+    }
+    @keyframes spin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+    .error {
+      color: var(--error);
+      font-size: 13px;
+      margin-top: 8px;
+    }
+    @media (max-width: 980px) {
+      .main {
+        grid-template-columns: 1fr;
+      }
+      .charts {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app" role="application" aria-label="NASA Bioscience Explorer">
+    <header>
+      <div>
+        <h1>🚀 NASA Bioscience Explorer</h1>
+        <div class="small">Analyze & explore 608 space-bioscience publications — client-side summarization & interactive dashboard</div>
+      </div>
+      <div class="controls">
+        <input id="csvUrl" type="text" placeholder="CSV URL (default: GitHub)" style="min-width: 320px" value="https://raw.githubusercontent.com/jgalazka/SB_publications/main/SB_publication_PMC.csv" />
+        <button id="loadBtn" class="primary">Load & Analyze Publications</button>
+        <button id="resetBtn">Reset</button>
+      </div>
+    </header>
+    <div class="tabs" id="tabs">
+      <div class="tab active" data-tab="explore">Explore Studies</div>
+      <div class="tab" data-tab="impacts">Mission Impacts</div>
+      <div class="tab" data-tab="experiments">Experiment Types</div>
+      <div class="tab" data-tab="systems">Biological Systems</div>
+      <div class="tab" data-tab="timeline">Timeline</div>
+      <div class="tab" data-tab="alllinks">All Links</div>
+    </div>
+    <div class="main">
+      <div class="left">
+        <div class="section">
+          <label class="small">Search</label>
+          <div class="searchRow">
+            <input id="searchBox" type="text" placeholder="Search titles, abstracts, authors..." />
+            <select id="impactFilter">
+              <option value="">All impact levels</option>
+              <option value="High">🔴 High</option>
+              <option value="Medium">🟡 Medium</option>
+              <option value="Emerging">🔵 Emerging</option>
+            </select>
+          </div>
+        </div>
+        <div class="section filters">
+          <label class="small">Experiment Types</label>
+          <div id="experimentChips" class="chips"></div>
+        </div>
+        <div class="section filters">
+          <label class="small">Biological Systems</label>
+          <div id="systemChips" class="chips"></div>
+        </div>
+        <div class="section">
+          <label class="small">Export</label>
+          <div class="export-row">
+            <button id="exportCSV">Export CSV</button>
+            <button id="exportJSON">Export JSON</button>
+          </div>
+        </div>
+        <div class="section">
+          <label class="small">Quick tips</label>
+          <div class="small" style="line-height: 1.4">
+            • Click a publication row to open details. <br>
+            • Use filters + search to narrow results. <br>
+            • The impact score is heuristic — adjust keywords inside the script for tuning. <br>
+            • Add an LLM integration where marked for deeper automatic summarization.
+          </div>
+        </div>
+      </div>
+      <div class="right">
+        <div id="contentArea">
+          <!-- Explore Tab -->
+          <div id="explore" class="pane">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px">
+              <div><strong id="resultCount">0</strong> publications</div>
+              <div class="small">Filter results in real-time</div>
+            </div>
+            <div class="card-grid" id="resultsGrid"></div>
+            <div style="margin-top: 10px">
+              <div id="detailPanel" class="study-detail" style="display: none"></div>
+            </div>
+          </div>
+          <!-- Impacts tab -->
+          <div id="impacts" class="pane" style="display: none">
+            <h3>Mission Impact Breakdown</h3>
+            <div class="charts" style="margin-top: 10px">
+              <div>
+                <canvas id="impactPie" class="graph-canvas"></canvas>
+              </div>
+              <div>
+                <canvas id="missionBar" class="graph-canvas"></canvas>
+              </div>
+            </div>
+            <div style="margin-top: 12px" class="small">Select papers in Explore to see detailed mission impact text per paper.</div>
+          </div>
+          <!-- Experiments -->
+          <div id="experiments" class="pane" style="display: none">
+            <h3>Experiment Types Distribution</h3>
+            <canvas id="experimentChart" class="timeline-canvas"></canvas>
+            <div style="margin-top: 10px" class="small">Hover the chart to see counts by category.</div>
+          </div>
+          <!-- Systems -->
+          <div id="systems" class="pane" style="display: none">
+            <h3>Biological Systems</h3>
+            <canvas id="systemsChart" class="timeline-canvas"></canvas>
+            <div style="margin-top: 12px">
+              <h4 class="small">Knowledge Graph</h4>
+              <div id="network" style="height: 360px; background: linear-gradient(180deg, rgba(255, 255, 255, 0.01), transparent); border-radius: 8px; padding: 8px"></div>
+            </div>
+          </div>
+          <!-- Timeline -->
+          <div id="timeline" class="pane" style="display: none">
+            <h3>Timeline</h3>
+            <canvas id="timelineChart" class="timeline-canvas"></canvas>
+          </div>
+          <!-- All links -->
+          <div id="alllinks" class="pane" style="display: none">
+            <h3>All Links & Metadata</h3>
+            <div id="linksList" style="max-height: 460px; overflow: auto; padding-top: 8px"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <footer>Built for exploration • Uses PapaParse, Fuse.js, Chart.js, vis-network • Local heuristic analysis</footer>
+  </div>
+  <script>
+    // ===== Constants =====
+    const DEFAULT_CSV = "https://raw.githubusercontent.com/jgalazka/SB_publications/main/SB_publication_PMC.csv";
+    const DEBOUNCE_MS = 300;
+    // ===== State =====
+    const state = {
+      publications: [],
+      filtered: [],
+      fuse: null,
+      charts: {},
+      selectedFilters: {
+        experiments: new Set(),
+        systems: new Set(),
+        impact: ''
+      },
+      isLoading: false,
+      error: null
+    };
+    // ===== Keyword Dictionaries =====
+    const experimentKeywords = {
+      "Microgravity": ["microgravity", "micro gravity", "micro-gravity", "microgravity-induced", "spaceflight", "space flight", "parabolic flight", "parabolic"],
+      "Radiation": ["radiation", "ionizing radiation", "cosmic ray", "gamma radiation", "irradiation", "space radiation"],
+      "ISS": ["international space station", "iss", "international space station (iss)", "on the iss", "aboard the iss"],
+      "Ground-based": ["clinostat", "random positioning machine", "rpm", "simulated microgravity", "ground-based", "clinorotation", "rotating wall"],
+      "Animal Models": ["mouse", "mice", "rat", "rats", "drosophila", "nematode", "c. elegans", "zebrafish", "animal model"],
+      "Cell Culture": ["cell culture", "cultured cells", "in vitro", "cell line", "cellular"],
+      "Plant Biology": ["plant", "arabidopsis", "seedling", "growth of plants", "photosynthesis"],
+      "Human Studies": ["astronaut", "crew", "human subject", "clinical", "volunteer", "subject"]
+    };
+    const systemKeywords = {
+      "Musculoskeletal": ["bone", "muscle", "atrophy", "osteoporosis", "myosin", "skeletal muscle", "sarcomere"],
+      "Bone": ["bone", "osteoblast", "osteoclast", "trabecular", "mineral density", "BMD"],
+      "Cardiovascular": ["cardiac", "heart", "cardiovascular", "blood pressure", "orthostatic", "vasculature", "arrhythmia"],
+      "Immune": ["immune", "immuno", "cytokine", "infection", "T cell", "B cell", "immunity"],
+      "Neural": ["neuron", "neural", "brain", "neuro", "cognitive", "motor control", "sensory"],
+      "Molecular/Genetic": ["gene", "transcription", "RNA", "DNA methylation", "epigenetic", "genomic", "proteomic", "transcriptome"],
+      "Cellular": ["cellular", "cell", "apoptosis", "proliferation", "metabolism"],
+      "Microbiology": ["microbiome", "microbial", "bacteria", "fungi", "pathogen", "microorganism"]
+    };
+    const missionKeywords = {
+      "Mars": ["mars", "deep space", "deep-space", "dust", "martian", "long-duration mission", "transit"],
+      "Lunar": ["moon", "lunar", "lunar habitat", "Artemis"],
+      "Crew health": ["crew health", "crew", "health monitoring", "health", "countermeasure", "counter-measure", "rehabilitation"],
+      "Risk mitigation": ["risk", "mitigation", "reduce risk", "countermeasure", "protective", "radiation shielding", "mitigate"],
+      "Life support": ["life support", "bioregenerative", "BLSS", "regenerative life support", "plant growth for life support", "ISRU"],
+      "Health monitoring": ["monitoring", "biosensor", "wearable", "telemetry", "diagnostic", "biomarker"]
+    };
+    // ===== Helper Functions =====
+    const el = (q) => document.querySelector(q);
+    const els = (q) => Array.from(document.querySelectorAll(q));
+    const escapeHtml = (str) => (str || "").toString()
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;");
+    // ===== Core Logic =====
+    function computeImpact(record) {
+      let score = 0;
+      const text = ((record.title || "") + " " + (record.abstract || "") + " " + (record.keywords || "")).toLowerCase();
+      // Mission relevance
+      Object.values(missionKeywords).flat().forEach(kw => {
+        if (text.includes(kw)) score += 2;
+      });
+      // Novelty and methods
+      ["novel", "first report", "demonstrate", "demonstrates", "critical", "countermeasure", "counter-measure", "groundbreaking", "significant"].forEach(w => {
+        if (text.includes(w)) score += 1;
+      });
+      // Reviews are less impactful
+      if (text.includes("review") || text.includes("systematic review")) score -= 1;
+      // Animal/human studies often weigh higher
+      if ((record.experimentTypes || []).includes("Human Studies")) score += 3;
+      if ((record.experimentTypes || []).includes("Animal Models")) score += 1;
+      // Set thresholds
+      if (score >= 6) return "High";
+      if (score >= 2) return "Medium";
+      return "Emerging";
+    }
+    function findCategories(text, dict) {
+      const found = new Set();
+      if (!text) return Array.from(found);
+      const t = text.toLowerCase();
+      Object.entries(dict).forEach(([cat, keywords]) => {
+        keywords.forEach(kw => {
+          if (t.includes(kw)) found.add(cat);
+        });
+      });
+      return Array.from(found);
+    }
+    function normalizeRow(row) {
+      const rec = { raw: row };
+      rec.title = row.title || row.Title || row.title_text || row["Article Title"] || row["article title"] || row["Title"] || "";
+      rec.abstract = row.abstract || row.Abstract || row["AbstractText"] || row["abstract_text"] || row["Abstract"] || "";
+      rec.authors = row.authors || row["Authors"] || row["Author"] || row["author"] || "";
+      rec.year = row.year || row.Year || row.pubyear || row["Publication Year"] || row["Year"] || "";
+      // Ensure year is a 4-digit number
+      if (rec.year && !/^\d{4}$/.test(rec.year)) {
+        rec.year = rec.year.toString().match(/\d{4}/)?.[0] || "unknown";
+      }
+      rec.pmcid = row.pmcid || row.PMCID || row["PMCID"] || row.pmc || "";
+      rec.doi = row.doi || row.DOI || row.Doi || "";
+      rec.link = row.link || row.url || row.URL || row["PMC Link"] || row["pmcid link"] || row["pmc url"] || "";
+      rec.journal = row.journal || row.Journal || row["Journal"] || "";
+      rec.keywords = row.keywords || row.Keywords || row["keywords"] || "";
+      rec.full_text_link = row.full_text_link || row["Full Text URL"] || rec.link || "";
+      // Create a text blob for analysis
+      const blob = [rec.title, rec.abstract, rec.keywords, rec.journal].join(" ");
+      rec.experimentTypes = findCategories(blob, experimentKeywords);
+      rec.biologicalSystems = findCategories(blob, systemKeywords);
+      rec.missionApplications = findCategories(blob, missionKeywords);
+      rec.impact = computeImpact(rec);
+      rec.summary = rec.abstract ? (rec.abstract.length > 320 ? rec.abstract.slice(0, 320) + "..." : rec.abstract) : (rec.title || "");
+      return rec;
+    }
+    // ===== UI Functions =====
+    function showLoading(isLoading) {
+      state.isLoading = isLoading;
+      const btn = el("#loadBtn");
+      btn.textContent = isLoading ? "Loading..." : "Load & Analyze Publications";
+      btn.disabled = isLoading;
+      el("#resultCount").textContent = isLoading ? "Loading..." : state.filtered.length;
+    }
+    function showError(message) {
+      state.error = message;
+      const errorEl = document.createElement("div");
+      errorEl.className = "error";
+      errorEl.textContent = message;
+      el("#resultsGrid").innerHTML = "";
+      el("#resultsGrid").appendChild(errorEl);
+    }
+    function buildSearch() {
+      const fuseOpts = {
+        keys: [
+          { name: 'title', weight: 0.8 },
+          { name: 'abstract', weight: 0.5 },
+          { name: 'authors', weight: 0.4 },
+          { name: 'keywords', weight: 0.3 }
+        ],
+        threshold: 0.35,
+        includeScore: true,
+        useExtendedSearch: true
+      };
+      state.fuse = new Fuse(state.publications, fuseOpts);
+    }
+    function populateChips() {
+      const expSet = new Set();
+      const sysSet = new Set();
+      state.publications.forEach(p => {
+        (p.experimentTypes || []).forEach(e => expSet.add(e));
+        (p.biologicalSystems || []).forEach(s => sysSet.add(s));
+      });
+      // Experiment chips
+      const expContainer = el("#experimentChips");
+      expContainer.innerHTML = "";
+      Array.from(expSet).sort().forEach(e => {
+        const span = document.createElement("span");
+        span.className = 'chip';
+        span.textContent = e;
+        span.addEventListener("click", () => {
+          state.selectedFilters.experiments.has(e)
+            ? state.selectedFilters.experiments.delete(e)
+            : state.selectedFilters.experiments.add(e);
+          span.classList.toggle("active");
+          applyFilters();
+        });
+        expContainer.appendChild(span);
+      });
+      // System chips
+      const sysContainer = el("#systemChips");
+      sysContainer.innerHTML = "";
+      Array.from(sysSet).sort().forEach(s => {
+        const span = document.createElement("span");
+        span.className = 'chip';
+        span.textContent = s;
+        span.addEventListener("click", () => {
+          state.selectedFilters.systems.has(s)
+            ? state.selectedFilters.systems.delete(s)
+            : state.selectedFilters.systems.add(s);
+          span.classList.toggle("active");
+          applyFilters();
+        });
+        sysContainer.appendChild(span);
+      });
+    }
+    function applyFilters() {
+      const q = el("#searchBox").value.trim();
+      const impactSel = el("#impactFilter").value;
+      state.selectedFilters.impact = impactSel;
+      let results = state.publications.slice();
+      // Fuzzy search if query exists
+      if (q) {
+        const fuseResults = state.fuse.search(q, { limit: 5000 });
+        results = fuseResults.map(r => r.item);
+      }
+      // Apply filters
+      if (state.selectedFilters.experiments.size) {
+        results = results.filter(r =>
+          (r.experimentTypes || []).some(e => state.selectedFilters.experiments.has(e))
+        );
+      }
+      if (state.selectedFilters.systems.size) {
+        results = results.filter(r =>
+          (r.biologicalSystems || []).some(s => state.selectedFilters.systems.has(s))
+        );
+      }
+      if (impactSel) {
+        results = results.filter(r => r.impact === impactSel);
+      }
+      state.filtered = results;
+      renderResults();
+      updateCharts();
+    }
+    function renderResults() {
+      const grid = el("#resultsGrid");
+      grid.innerHTML = "";
+      el("#resultCount").textContent = state.filtered.length;
+      if (!state.filtered.length) {
+        grid.innerHTML = '<div class="small">No results — try clearing filters or modifying search.</div>';
+        el("#detailPanel").style.display = 'none';
+        return;
+      }
+      state.filtered.forEach((r, idx) => {
+        const card = document.createElement("div");
+        card.className = "card";
+        card.innerHTML = `
+          <h3><a class="link" data-idx="${idx}" href="#">${escapeHtml(r.title || "(no title)")}</a></h3>
+          <div class="small">${escapeHtml(r.authors || "")}</div>
+          <div class="card-meta">
+            <span>${escapeHtml(r.year || "")}</span>
+            <span class="badge ${r.impact === 'High' ? 'impact-high' : (r.impact === 'Medium' ? 'impact-med' : 'impact-low')}">${r.impact}</span>
+          </div>
+          <div style="margin-top: 8px">
+            <div><strong>Systems:</strong> ${(r.biologicalSystems || []).map(x => '🔬 ' + x).join(", ") || "—"}</div>
+            <div><strong>Experiments:</strong> ${(r.experimentTypes || []).join(", ") || "—"}</div>
+          </div>
+        `;
+        grid.appendChild(card);
+      });
+      // Auto-select first result
+      if (state.filtered.length) {
+        openDetail(state.filtered[0]);
+        els("#resultsGrid .card")[0]?.classList.add('active');
+      }
+    }
+    function openDetail(rec) {
+      const panel = el("#detailPanel");
+      panel.style.display = 'block';
+      const mission = (rec.missionApplications && rec.missionApplications.length)
+        ? rec.missionApplications.join(", ")
+        : "None identified";
+      panel.innerHTML = `
+        <h3 style="margin-top: 0; margin-bottom: 6px">${escapeHtml(rec.title || "Untitled")}</h3>
+        <div class="small" style="margin-bottom: 8px">${escapeHtml(rec.authors || "")} • ${escapeHtml(rec.journal || "")} • ${escapeHtml(rec.year || "")}</div>
+        <div style="margin-bottom: 8px">${escapeHtml(rec.summary || "No summary available.")}</div>
+        <div style="margin-bottom: 8px"><strong>Experiment Types:</strong> ${rec.experimentTypes.join(", ") || "—"}</div>
+        <div style="margin-bottom: 8px"><strong>Biological Systems:</strong> ${rec.biologicalSystems.join(", ") || "—"}</div>
+        <div style="margin-bottom: 8px"><strong>Mission Applications:</strong> ${mission}</div>
+        <div style="margin-bottom: 8px"><strong>Impact level:</strong> <span class="badge ${rec.impact === 'High' ? 'impact-high' : (rec.impact === 'Medium' ? 'impact-med' : 'impact-low')}">${rec.impact}</span></div>
+        <div class="small" style="margin-top: 8px">${rec.abstract ? escapeHtml(rec.abstract) : ""}</div>
+        <div style="margin-top: 10px">
+          ${rec.pmcid ? `<a target="_blank" href="https://www.ncbi.nlm.nih.gov/pmc/${encodeURI(rec.pmcid)}">Open in PMC</a>` : ""}
+          ${rec.doi ? ` • <a target="_blank" href="https://doi.org/${encodeURI(rec.doi)}">DOI</a>` : ""}
+          ${rec.full_text_link ? ` • <a target="_blank" href="${rec.full_text_link}">Full text</a>` : ""}
+        </div>
+      `;
+    }
+    // ===== Chart Functions =====
+    function updateCharts() {
+      // Impact pie
+      const byImpact = { High: 0, Medium: 0, Emerging: 0 };
+      state.publications.forEach(p => byImpact[p.impact] = (byImpact[p.impact] || 0) + 1);
+      const pieCtx = el("#impactPie").getContext("2d");
+      if (state.charts.impactPie) state.charts.impactPie.destroy();
+      state.charts.impactPie = new Chart(pieCtx, {
+        type: 'doughnut',
+        data: {
+          labels: ["High", "Medium", "Emerging"],
+          datasets: [{ data: [byImpact.High, byImpact.Medium, byImpact.Emerging] }]
+        },
+        options: { plugins: { legend: { position: 'bottom' } } }
+      });
+      // Mission bar
+      const missionCounts = {};
+      state.publications.forEach(p => {
+        (p.missionApplications || []).forEach(m => missionCounts[m] = (missionCounts[m] || 0) + 1);
+      });
+      const missionLabels = Object.keys(missionCounts).length ? Object.keys(missionCounts) : ["None Identified"];
+      const missionVals = missionLabels.map(l => missionCounts[l] || 0);
+      const missionCtx = el("#missionBar").getContext("2d");
+      if (state.charts.missionBar) state.charts.missionBar.destroy();
+      state.charts.missionBar = new Chart(missionCtx, {
+        type: 'bar',
+        data: {
+          labels: missionLabels,
+          datasets: [{ label: 'Papers referencing mission application', data: missionVals }]
+        },
+        options: {
+          indexAxis: 'y',
+          plugins: { legend: { display: false } },
+          scales: { x: { beginAtZero: true } }
+        }
+      });
+      // Experiments distribution
+      const expCounts = {};
+      state.publications.forEach(p => {
+        (p.experimentTypes || []).forEach(e => expCounts[e] = (expCounts[e] || 0) + 1);
+      });
+      const expLabels = Object.keys(expCounts).sort((a, b) => expCounts[b] - expCounts[a]);
+      const expVals = expLabels.map(l => expCounts[l]);
+      const expCtx = el("#experimentChart").getContext("2d");
+      if (state.charts.experimentChart) state.charts.experimentChart.destroy();
+      state.charts.experimentChart = new Chart(expCtx, {
+        type: 'bar',
+        data: { labels: expLabels, datasets: [{ label: 'Count', data: expVals }] },
+        options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } }
+      });
+      // Systems chart
+      const sysCounts = {};
+      state.publications.forEach(p => {
+        (p.biologicalSystems || []).forEach(s => sysCounts[s] = (sysCounts[s] || 0) + 1);
+      });
+      const sysLabels = Object.keys(sysCounts).sort((a, b) => sysCounts[b] - sysCounts[a]);
+      const sysVals = sysLabels.map(l => sysCounts[l]);
+      const sysCtx = el("#systemsChart").getContext("2d");
+      if (state.charts.systemsChart) state.charts.systemsChart.destroy();
+      state.charts.systemsChart = new Chart(sysCtx, {
+        type: 'bar',
+        data: { labels: sysLabels, datasets: [{ label: 'Count', data: sysVals }] },
+        options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } }
+      });
+      // Timeline
+      const yearCounts = {};
+      state.publications.forEach(p => {
+        const y = p.year && /^\d{4}$/.test(p.year) ? p.year : "unknown";
+        yearCounts[y] = (yearCounts[y] || 0) + 1;
+      });
+      // Filter out "unknown" and sort years
+      const years = Object.keys(yearCounts).filter(y => y !== "unknown").sort();
+      const yearVals = years.map(y => yearCounts[y]);
+      const tCtx = el("#timelineChart").getContext("2d");
+      if (state.charts.timeline) state.charts.timeline.destroy();
+      state.charts.timeline = new Chart(tCtx, {
+        type: 'line',
+        data: {
+          labels: years,
+          datasets: [{
+            label: 'Publications per year',
+            data: yearVals,
+            fill: true,
+            tension: 0.3,
+            backgroundColor: 'rgba(124, 58, 237, 0.1)',
+            borderColor: 'rgba(124, 58, 237, 1)',
+            borderWidth: 2,
+            pointBackgroundColor: 'rgba(124, 58, 237, 1)',
+            pointBorderColor: '#fff',
+            pointRadius: 4,
+            pointHoverRadius: 6,
+            pointHoverBackgroundColor: '#fff',
+            pointHoverBorderColor: 'rgba(124, 58, 237, 1)',
+            pointHoverBorderWidth: 2
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              mode: 'index',
+              intersect: false,
+              backgroundColor: 'rgba(15, 23, 36, 0.9)',
+              titleColor: '#fff',
+              bodyColor: '#e6eef6',
+              borderColor: 'rgba(124, 58, 237, 0.3)',
+              borderWidth: 1,
+              padding: 10,
+              displayColors: false
+            }
+          },
+          interaction: {
+            mode: 'nearest',
+            axis: 'x',
+            intersect: false
+          },
+          scales: {
+            y: {
+              beginAtZero: true,
+              grid: { color: 'rgba(255, 255, 255, 0.05)' },
+              ticks: { color: '#94a3b8' }
+            },
+            x: {
+              grid: { color: 'rgba(255, 255, 255, 0.05)' },
+              ticks: {
+                color: '#94a3b8',
+                maxRotation: 45,
+                minRotation: 45
+              }
+            }
+          }
+        }
+      });
+      // Links list
+      const linksDiv = el("#linksList");
+      linksDiv.innerHTML = "";
+      state.publications.forEach(p => {
+        const d = document.createElement("div");
+        d.className = "small";
+        d.style.padding = "8px";
+        d.style.borderBottom = "1px dashed rgba(255, 255, 255, 0.03)";
+        d.innerHTML = `
+          <strong>${escapeHtml(p.title)}</strong>
+          <div>${escapeHtml(p.authors || "")}</div>
+          <div>
+            ${p.pmcid ? `<a href="https://www.ncbi.nlm.nih.gov/pmc/${encodeURI(p.pmcid)}" target="_blank">PMC ${escapeHtml(p.pmcid)}</a>` : ""}
+            ${p.doi ? ` • <a href="https://doi.org/${encodeURI(p.doi)}" target="_blank">DOI</a>` : ""}
+          </div>
+        `;
+        linksDiv.appendChild(d);
+      });
+    }
+    function drawNetwork() {
+      const container = el("#network");
+      container.innerHTML = "";
+      // Nodes: top systems + top experiments + papers
+      const sysCounts = {};
+      state.publications.forEach(p => {
+        (p.biologicalSystems || []).forEach(s => sysCounts[s] = (sysCounts[s] || 0) + 1);
+      });
+      const topSystems = Object.keys(sysCounts).sort((a, b) => sysCounts[b] - sysCounts[a]).slice(0, 8);
+      const expCounts = {};
+      state.publications.forEach(p => {
+        (p.experimentTypes || []).forEach(e => expCounts[e] = (expCounts[e] || 0) + 1);
+      });
+      const topExps = Object.keys(expCounts).sort((a, b) => expCounts[b] - expCounts[a]).slice(0, 8);
+      const nodes = [];
+      const edges = [];
+      let id = 1;
+      const sysNodeIds = {};
+      topSystems.forEach(s => {
+        sysNodeIds[s] = id;
+        nodes.push({ id: id, label: s, group: 'system', title: s, value: sysCounts[s] });
+        id++;
+      });
+      const expNodeIds = {};
+      topExps.forEach(e => {
+        expNodeIds[e] = id;
+        nodes.push({ id: id, label: e, group: 'experiment', title: e, value: expCounts[e] });
+        id++;
+      });
+      // Add representative papers
+      let paperCount = 0;
+      for (const p of state.publications) {
+        if (paperCount > 60) break;
+        const sysIntersect = (p.biologicalSystems || []).filter(s => topSystems.includes(s));
+        const expIntersect = (p.experimentTypes || []).filter(e => topExps.includes(e));
+        if (sysIntersect.length && expIntersect.length) {
+          const pid = id++;
+          nodes.push({
+            id: pid,
+            label: p.title.length > 40 ? p.title.slice(0, 40) + "..." : p.title,
+            group: 'paper',
+            title: p.title,
+            value: 1
+          });
+          sysIntersect.forEach(s => edges.push({ from: pid, to: sysNodeIds[s] }));
+          expIntersect.forEach(e => edges.push({ from: pid, to: expNodeIds[e] }));
+          paperCount++;
+        }
+      }
+      const data = { nodes: new vis.DataSet(nodes), edges: new vis.DataSet(edges) };
+      const options = {
+        nodes: { shape: 'dot', size: 16, font: { size: 12 } },
+        groups: {
+          system: { color: { background: '#0ea5a4' } },
+          experiment: { color: { background: '#7c3aed' } },
+          paper: { color: { background: '#f97316' } }
+        },
+        physics: { stabilization: true, barnesHut: { gravitationalConstant: -2000 } },
+        layout: { improvedLayout: true },
+        interaction: { hover: true, tooltipDelay: 100 }
+      };
+      state.network = new vis.Network(container, data, options);
+    }
+    // ===== Export Functions =====
+    function exportCSV() {
+      if (!state.publications.length) {
+        alert("No data loaded.");
+        return;
+      }
+      const headers = Object.keys(state.publications[0].raw || state.publications[0]).filter(k => k !== 'raw');
+      const csvRows = [];
+      const rawKeys = state.publications[0].raw ? Object.keys(state.publications[0].raw) : headers;
+      csvRows.push(rawKeys.join(","));
+      state.publications.forEach(p => {
+        const vals = rawKeys.map(k => {
+          let v = (p.raw && p.raw[k] !== undefined) ? p.raw[k] : p[k] || "";
+          v = ("" + v).replaceAll('"', '""');
+          return `"${v}"`;
+        });
+        csvRows.push(vals.join(","));
+      });
+      const blob = new Blob([csvRows.join("\n")], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "nasa_bioscience_enriched.csv";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
+    function exportJSON() {
+      if (!state.publications.length) {
+        alert("No data loaded.");
+        return;
+      }
+      const data = state.publications.map(p => ({
+        title: p.title,
+        authors: p.authors,
+        year: p.year,
+        pmcid: p.pmcid,
+        doi: p.doi,
+        link: p.full_text_link,
+        experimentTypes: p.experimentTypes,
+        biologicalSystems: p.biologicalSystems,
+        missionApplications: p.missionApplications,
+        impact: p.impact,
+        summary: p.summary
+      }));
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "nasa_bioscience_enriched.json";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
+    // ===== Event Handlers =====
+    function wireUI() {
+      // Tabs
+      els("#tabs .tab").forEach(t => {
+        t.addEventListener("click", () => {
+          els("#tabs .tab").forEach(x => x.classList.remove("active"));
+          t.classList.add("active");
+          const tab = t.dataset.tab;
+          els(".pane").forEach(p => p.style.display = 'none');
+          el(`#${tab}`).style.display = 'block';
+          if (tab === 'systems') drawNetwork();
+        });
+      });
+      // Load button
+      el("#loadBtn").addEventListener("click", () => {
+        const url = el("#csvUrl").value.trim() || DEFAULT_CSV;
+        loadCsvAndAnalyze(url);
+      });
+      // Reset button
+      el("#resetBtn").addEventListener("click", () => {
+        state.publications = [];
+        state.filtered = [];
+        el("#resultsGrid").innerHTML = "";
+        el("#detailPanel").style.display = 'none';
+        el("#resultCount").textContent = '0';
+        el("#csvUrl").value = DEFAULT_CSV;
+        alert("Reset. Click 'Load & Analyze Publications' to start over.");
+      });
+      // Search (debounced)
+      let debounceTimer;
+      el("#searchBox").addEventListener("input", () => {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(applyFilters, DEBOUNCE_MS);
+      });
+      // Impact filter
+      el("#impactFilter").addEventListener("change", applyFilters);
+      // Export buttons
+      el("#exportCSV").addEventListener("click", exportCSV);
+      el("#exportJSON").addEventListener("click", exportJSON);
+      // Card clicks (event delegation)
+      el("#resultsGrid").addEventListener("click", (e) => {
+        const link = e.target.closest("a.link");
+        if (link) {
+          e.preventDefault();
+          const idx = parseInt(link.dataset.idx);
+          openDetail(state.filtered[idx]);
+          els("#resultsGrid .card").forEach(c => c.classList.remove('active'));
+          link.closest(".card").classList.add('active');
+        }
+      });
+    }
+    // ===== Main Load Function =====
+    async function loadCsvAndAnalyze(url) {
+      state.isLoading = true;
+      state.error = null;
+      showLoading(true);
+      try {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`Failed to fetch CSV. Status: ${res.status}`);
+        const text = await res.text();
+        const parsed = Papa.parse(text, { header: true, skipEmptyLines: true });
+        const rows = parsed.data;
+        // Normalize and enrich
+        state.publications = rows.map(r => normalizeRow(r));
+        // Build search index
+        buildSearch();
+        // Populate UI
+        populateChips();
+        state.filtered = state.publications.slice();
+        renderResults();
+        updateCharts();
+        showLoading(false);
+        alert(`Loaded ${state.publications.length} publications. Use filters/search to explore.`);
+      } catch (e) {
+        showLoading(false);
+        showError(`Error loading CSV: ${e.message}\n\nTip: If GitHub raw is blocked, paste a raw CSV URL or download CSV and serve locally.`);
+        console.error(e);
+      }
+    }
+    // ===== Initialize =====
+    wireUI();
+  </script>
+</body>
+</html>
